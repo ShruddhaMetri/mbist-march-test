@@ -16,7 +16,7 @@ Simulated with **Icarus Verilog** and **GTKWave**.
 | Address decoder (AF) | 240 | 100% | 100% | 100% |
 | **Total** | **2,704** | **57.8%** | **71.5%** | **100%** |
 
-![Fault coverage table](images/coverage_table.png)
+![Fault coverage table](images/coverage_table.png.png)
 
 ## What the project does
 
@@ -44,7 +44,7 @@ Fault: CFid <↓;0>. When cell 3 is written from 1 to 0, cell 9 is forced to 0.
 - **March C- catches it.** Its ⇑(r1,w0) element runs in ascending order. Cell 3 falls first, then the read of cell 9 expects 1 and gets 0. The MBIST reports a failure at address 9 in step M2.
 - With the two cells swapped (aggressor 9, victim 3), March X catches the fault too.
 
-![Waveform: March X misses the fault, March C- catches it](images/waveform.png)
+![Waveform: March X misses the fault, March C- catches it](images/waveform.png.png)
 
 ## Repository structure
 

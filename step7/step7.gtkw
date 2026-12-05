@@ -1,0 +1,14 @@
+[*] GTKWave save file for Step 7
+@28
+tb_step7.clk
+@24
+tb_step7.alg[1:0]
+tb_step7.step[2:0]
+tb_step7.addr[3:0]
+tb_step7.op[1:0]
+@28
+tb_step7.we
+tb_step7.rdata
+tb_step7.cell3
+tb_step7.cell9
+tb_step7.fail

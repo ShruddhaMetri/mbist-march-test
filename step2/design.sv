@@ -1,0 +1,97 @@
+// ============================================================
+// STEP 2 design: the SRAM from Step 1 + an MBIST controller
+// ============================================================
+
+// ---------- 1. The SRAM (same as Step 1) ----------
+module sram #(parameter AW = 4) (
+  input  wire          clk, we, wdata,
+  input  wire [AW-1:0] addr,
+  output wire          rdata
+);
+  reg mem_cell [0:(1<<AW)-1];                 // 16 cells, 1 bit each
+  always @(posedge clk) if (we) mem_cell[addr] <= wdata;   // write on rising edge
+  assign rdata = mem_cell[addr];              // read is immediate
+endmodule
+
+// ---------- 2. The MBIST controller (runs MATS+) ----------
+// MATS+ = { M0 either(w0) ; M1 up(r0,w1) ; M2 down(r1,w0) }
+module mbist_ctrl #(parameter AW = 4) (
+  input  wire          clk,        // clock
+  input  wire          rst_n,      // reset (active low: 0 = reset)
+  input  wire          start,      // 1 = begin the test
+  output reg  [AW-1:0] addr,       // address sent to the memory
+  output wire          we,         // write enable sent to the memory
+  output wire          wdata,      // write data sent to the memory
+  input  wire          rdata,      // read data coming back from the memory
+  output reg           done,       // 1 = test finished
+  output reg           fail,       // 1 = a mismatch was found
+  output reg  [AW-1:0] fail_addr,  // address of the first mismatch
+  output reg  [2:0]    fail_elem   // March step (M0, M1, M2) of the first mismatch
+);
+  localparam LAST = (1 << AW) - 1;            // last address = 15
+
+  // FSM states
+  localparam S_IDLE = 2'd0, S_LOAD = 2'd1, S_RUN = 2'd2, S_DONE = 2'd3;
+
+  // ----- The March step table -----
+  // Each step is 8 bits: [7]valid [6]down [5]two_ops [4:3]op0 [2:1]op1 [0]unused
+  // Operation code {is_write, data}: r0=00  r1=01  w0=10  w1=11
+  function [7:0] elem(input [2:0] i);
+    case (i)
+      3'd0:    elem = 8'b1_0_0_10_00_0;   // M0: either order, (w0)
+      3'd1:    elem = 8'b1_0_1_00_11_0;   // M1: up,   (r0, w1)
+      3'd2:    elem = 8'b1_1_1_01_10_0;   // M2: down, (r1, w0)
+      default: elem = 8'b0;               // no more steps -> test finished
+    endcase
+  endfunction
+
+  reg [1:0] state;      // which FSM state we are in
+  reg [2:0] eidx;       // which March step: 0 = M0, 1 = M1, 2 = M2
+  reg       k;          // which operation inside the step: 0 = first, 1 = second
+
+  wire [7:0] cur  = elem(eidx);                          // the current step's 8 bits
+  wire [1:0] op   = k ? cur[2:1] : cur[4:3];             // the current operation
+  wire       last = cur[6] ? (addr == 0) : (addr == LAST);  // at the last address of this sweep?
+
+  assign we    = (state == S_RUN) & op[1];   // write only in RUN, when the op is a write
+  assign wdata = op[0];                      // the data bit of the operation
+
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin                        // reset: clear everything
+      state <= S_IDLE; eidx <= 0; k <= 0; addr <= 0;
+      done <= 0; fail <= 0; fail_addr <= 0; fail_elem <= 0;
+    end else case (state)
+
+      S_IDLE: if (start) begin               // wait for start
+        eidx <= 0; fail <= 0; done <= 0;
+        state <= S_LOAD;
+      end
+
+      S_LOAD: if (!cur[7]) state <= S_DONE;  // no valid step left -> finished
+              else begin                     // set the first address of this step
+                addr  <= cur[6] ? LAST[AW-1:0] : {AW{1'b0}};   // down: start at 15, up: start at 0
+                k     <= 0;
+                state <= S_RUN;
+              end
+
+      S_RUN: begin
+        // COMPARATOR: on a read, compare rdata with the expected bit
+        if (!op[1] && rdata !== op[0] && !fail) begin
+          fail <= 1; fail_addr <= addr; fail_elem <= eidx;
+        end
+        // ADVANCE: next operation, next address, or next step
+        if (cur[5] && !k) k <= 1;            // step has a 2nd operation: do it next
+        else begin
+          k <= 0;
+          if (last) begin                    // finished all 16 addresses of this step
+            eidx  <= eidx + 1;
+            state <= S_LOAD;
+          end else
+            addr <= cur[6] ? addr - 1 : addr + 1;   // ADDRESS COUNTER: down or up
+        end
+      end
+
+      S_DONE: begin done <= 1; if (!start) state <= S_IDLE; end
+    endcase
+  end
+endmodule
